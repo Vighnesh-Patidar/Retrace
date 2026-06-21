@@ -3,7 +3,7 @@
 ## Architecture & Design Document v0.1
 
 > **Repo:** `retrace`
-> **Language:** C++17 core (correlation engine), Python for the orchestration/CLI layer, a thin web frontend for visualisation
+> **Language:** C++17 (core engine, parsers, and the CLI itself), shell scripts for orchestration (invoking ltrace/perf/Valgrind as subprocesses), a thin optional Python+HTML web frontend for the deep-dive viewer only
 > **Target:** Linux x86/aarch64, native C/C++ binaries
 > **Status:** Pre-implementation design document
 
@@ -327,29 +327,58 @@ Generated alongside the CLI output, not instead of it. A single-page view, serve
 
 ## 5. Repository Structure
 
+Standard C++ project layout — `src`, `include`, `build`, `test`. The component names from §3/§4 above map onto ordinary files inside these directories; no invented top-level directory names.
+
 ```
 retrace/
-├── CMakeLists.txt              ← core C++ correlation engine
+├── CMakeLists.txt
 ├── ARCHITECTURE.md
-├── orchestration/              ← Python CLI, runs the three tools
-│   ├── run_analysis.py
-│   ├── ltrace_runner.py
-│   ├── perf_runner.py
-│   └── valgrind_runner.py
-├── core/                       ← C++ correlation engine
-│   ├── timeline_aligner.{h,cpp}
-│   ├── correlation_store.{h,cpp}
+├── README.md
+├── build/                       ← out-of-source build output, gitignored
+│
+├── include/
+│   └── retrace/
+│       ├── timeline_aligner.h
+│       ├── correlation_store.h
+│       ├── call_stack_key.h
+│       ├── cli_report.h
+│       └── parsers/
+│           ├── ltrace_parser.h
+│           ├── perf_script_parser.h
+│           └── valgrind_xml_parser.h
+│
+├── src/
+│   ├── main.cpp                 ← CLI entry point
+│   ├── timeline_aligner.cpp
+│   ├── correlation_store.cpp
+│   ├── cli_report.cpp
 │   └── parsers/
-│       ├── ltrace_parser.{h,cpp}
-│       ├── perf_script_parser.{h,cpp}
-│       └── valgrind_xml_parser.{h,cpp}
-├── web/                        ← visualisation frontend
-│   ├── server.py                (serves Correlation Store output as JSON)
-│   └── viewer.html              (D3.js annotated flame graph)
-└── tests/
+│       ├── ltrace_parser.cpp
+│       ├── perf_script_parser.cpp
+│       └── valgrind_xml_parser.cpp
+│
+├── scripts/                     ← orchestration: runs the three tools,
+│   ├── run_analysis.sh             invokes src/main.cpp afterward
+│   ├── run_ltrace.sh
+│   ├── run_perf.sh
+│   └── run_valgrind.sh
+│
+├── web/                         ← optional §4.2 deep-dive viewer only
+│   ├── server.py
+│   └── viewer.html
+│
+└── test/
     ├── unit/
-    └── fixtures/                ← sample ltrace/perf/valgrind output for known test binaries
+    └── fixtures/                ← sample ltrace/perf/valgrind output,
+                                     plus small known-bug C/C++ binaries
 ```
+
+A few deliberate choices worth noting:
+
+- **`scripts/`, not `orchestration/`.** The job of these files (invoking the three underlying tools as subprocesses before handing off to the C++ binary) doesn't need a more elaborate name than what it is.
+- **`test/`, not `tests/` pluralised, and not a fancier name.** Matches the most common convention; no strong reason to deviate.
+- **No `core/` directory.** Everything that's "the core engine" simply lives directly under `src/` and `include/retrace/` — there's only one engine in this project, so a directory whose only job is to say "this is the important part" adds a level of nesting without adding information.
+- **The QEMU plugin work (§1.2), when it starts, gets its own top-level directory, `qemu_plugin/`, with the same internal `src`/`include` shape** — not nested inside the existing `src/`, since it's a structurally different build target (a QEMU TCG plugin shared object, not the CLI binary), and not given an inventive name either.
 
 ---
 
@@ -398,6 +427,7 @@ Binary Ninja (or similar static analysis/disassembly tooling) was considered for
 
 ---
 
+*Document version: 0.5.0 — repository structure changed to standard C++ layout (src/include/build/test, no invented directory names); orchestration moved from Python scripts to shell scripts invoked by the C++ CLI, consistent with the CLI being the primary deliverable (§4.0)*
 *Document version: 0.4.0 — reframed as a CLI-first developer tool (§1 problem statement rewritten around "no single tool answers this today"; §4.0 CLI report added as the primary deliverable; web visualiser repositioned as secondary/optional, §4.2)*
 *Document version: 0.3.0 — added §1.2, the QEMU TCG-plugin-based unified emulation approach (linux-user mode, not full-system), recorded as the v2.0 direction superseding the three-tool correlation model; includes the metrics/report schema (§1.2.5) and a scoped, honest acknowledgment of the memcheck-reconstruction milestone's real size (§1.2.4)*
 *Document version: 0.2.0 — named the project Retrace; added §1.1 Design Approach making the four core decisions explicit (correlate-don't-replace, symbolic over temporal correlation, sequential runs with stated limitation, additive visualisation)*
